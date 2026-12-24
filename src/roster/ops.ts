@@ -156,6 +156,11 @@ export function rosterToText(ev: Evaluator, roster: Roster, index: GameIndex): s
   const sub = (r: RSel, depth: number) => {
     for (const c of r.children) {
       const name = ev.nameOf(c.node, c);
+      // Some data wraps each weapon in an entry of the same name: list it once.
+      if (name === ev.nameOf(r.node, r) && c.sel.count === 1) {
+        sub(c, depth);
+        continue;
+      }
       lines.push(`${'  '.repeat(depth)}• ${c.sel.count > 1 ? `${c.sel.count}x ` : ''}${name}`);
       sub(c, depth + 1);
     }

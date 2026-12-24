@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { rostersStore, saveGame, useStore } from '../../store';
+import { rostersStore, saveGame, settingsStore, useStore } from '../../store';
 import { navigate, queryParam } from '../../router';
 import { getIndex } from '../../useCatalogue';
 import { Evaluator } from '../../bsdata/engine';
 import { describeUnit } from '../../roster/summary';
 import { makeUnitState, newGame, newPlayer, type PlayerState } from '../../play/game';
-import { KNOWN_SOURCES } from '../../bsdata/loader';
+import { resolveSource } from '../../bsdata/loader';
 import type { Roster } from '../../roster/model';
 import { ErrorBox, Loading } from '../common';
 import { DISCLAIMER, PLAY_STYLES, RULES_EDITION, type PlayStyle } from '../../play/rules';
@@ -13,7 +13,7 @@ import { DISCLAIMER, PLAY_STYLES, RULES_EDITION, type PlayStyle } from '../../pl
 async function buildPlayer(name: string, roster: Roster | undefined, onProgress: (m: string) => void): Promise<PlayerState> {
   const p = newPlayer(name);
   if (!roster) return p;
-  const source = KNOWN_SOURCES.find((s) => s.repo === roster.source.repo && s.branch === roster.source.branch) ?? { ...roster.source, label: roster.source.repo };
+  const source = resolveSource(roster.source, settingsStore.get().customSources);
   const index = await getIndex(source, roster.catalogueFile, onProgress);
   const ev = new Evaluator(index, roster);
   p.rosterUid = roster.uid;

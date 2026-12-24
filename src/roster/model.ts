@@ -34,7 +34,7 @@ export interface Roster {
   uid: string;
   name: string;
   /** Data source this roster was built from ("owner/repo@branch"). */
-  source: { repo: string; branch: string };
+  source: { repo: string; branch: string; path?: string };
   gameSystemId: string;
   catalogueId: string;
   catalogueFile: string;
