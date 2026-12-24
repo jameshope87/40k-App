@@ -2,8 +2,9 @@
 
 An unofficial web app, also packaged for Android, for:
 
-1. **Building army lists** from community-maintained army data in the BattleScribe / New Recruit format. By default this is [40kdc-data](https://github.com/wn-mitch/40kdc-data), which covers every faction.
-2. **Playing a game step by step.** The app walks both players through every step of the battle:
+1. **Learning to play** with four short practice games ("drills") that add the rules a layer at a time.
+2. **Building army lists** from community-maintained army data in the BattleScribe / New Recruit format. By default this is [40kdc-data](https://github.com/wn-mitch/40kdc-data), which covers every faction.
+3. **Playing a game step by step.** The app walks both players through every step of the battle:
    - a short rules summary for the current step
    - which dice to roll, with one-tap dice buttons
    - abilities from your army that may apply right now
@@ -42,6 +43,22 @@ It runs in any modern browser, installs as a PWA (offline capable) and builds as
 - The home screen reminds you if you haven't backed up for 14 days.
 - Records are merged by `uid` and `updatedAt`, ready for future cloud sync.
 - Catalogues are cached in IndexedDB, so the app works offline once a faction has been opened. You can also load BattleScribe data files you already have from your device (**Data sources → Load files from device**). The game system file is recognised by its contents, so renamed copies work, and the editor names any linked catalogue that is missing.
+
+### Learn: practice drills
+The **Learn** page (`#/learn`) offers four short practice games. Each adds a layer of rules:
+
+| Drill | Adds | Rounds |
+| --- | --- | --- |
+| 1 · First contact | Moving, shooting and allocating damage. No Command, Charge or Fight phase. | 3 |
+| 2 · Into the fray | Charges, fighting, Battle-shock, Falling back, Leaders | 4 |
+| 3 · Hold the line | Terrain, cover and objectives | 5 |
+| 4 · Command and control | Command Points and Stratagems | 5 |
+
+- Each drill suggests units, a battlefield and simple scoring. Any units work: a full list, part of one or none.
+- A drill uses the normal game guide with the steps, checklist items and rules detail it doesn't teach hidden. Secondary VP and Battle Ready are hidden, and CP appears from Drill 4.
+- **Add the next layer** switches to the next drill mid-game (after Drill 4, the full game). Units, scores and position are kept.
+- When a drill ends, **Next drill, same units** starts the next one with every unit back at full strength, or **Play again** repeats it.
+- Drills are practice games written for this app, not official missions. Their content lives in `src/play/drills.ts`.
 
 ### Play mode
 - **Guided games, with or without army lists.** Every step shows:
@@ -110,6 +127,8 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that wra
 | Play mode: phases and step summaries (edit these to correct or extend the reminders) | `src/play/rules.ts` |
 | Dice, attack sequence and Monte-Carlo estimates | `src/play/dice.ts`, `src/play/attack.ts` |
 | Game state and turn flow | `src/play/game.ts` |
+| Learning drills (which steps and checklist items each drill shows) | `src/play/drills.ts` |
+| Units typed in by hand | `src/play/quickUnit.ts` |
 | UI (React) | `src/ui/**` |
 
 The optional integration tests (`*.integration.test.ts`) run the engine against a local folder of BattleScribe-format data files, if you have one:

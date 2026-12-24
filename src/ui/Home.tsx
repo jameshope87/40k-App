@@ -50,6 +50,23 @@ export default function Home() {
             </button>
           </div>
         )}
+        <div className="home-actions">
+          <button className="home-action" onClick={() => navigate('/learn')}>
+            <span className="emoji">🎓</span>
+            <b>Learn</b>
+            <span className="small muted">Short practice games, a few rules at a time</span>
+          </button>
+          <button className="home-action" onClick={() => navigate('/play')}>
+            <span className="emoji">🎲</span>
+            <b>Play</b>
+            <span className="small muted">A full game, guided step by step</span>
+          </button>
+          <button className="home-action" onClick={() => navigate('/new')}>
+            <span className="emoji">📋</span>
+            <b>Build a list</b>
+            <span className="small muted">Choose units and wargear for your army</span>
+          </button>
+        </div>
         <div className="grid2">
           <section>
             <div className="spread">
@@ -115,6 +132,7 @@ export default function Home() {
                       <b>{g.name}</b>
                     </div>
                     <div className="small muted">
+                      {g.drill ? `Drill ${g.drill} · ` : ''}
                       {g.stage === 'ended' ? 'Finished' : g.stage === 'prebattle' ? 'Pre-battle' : `Round ${g.round}`} · {vp(g.players[0])}–{vp(g.players[1])} VP · {timeAgo(g.updatedAt)}
                     </div>
                   </div>
