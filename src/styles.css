@@ -898,3 +898,14 @@ details > summary::marker {
 .strat:last-child {
   border-bottom: 0;
 }
+.effects {
+  border: 1px dashed color-mix(in srgb, var(--gold) 45%, var(--line));
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+button.chip-on {
+  border-color: var(--gold);
+  color: var(--gold-2);
+  font-weight: 700;
+}

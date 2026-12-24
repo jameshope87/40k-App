@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultOptions, estimate, parseAbilities, planAttack, rollDamage, rollHits, rollWounds, woundTarget, type TargetProfile } from './attack';
+import { defaultOptions, describeAttacks, estimate, parseAbilities, planAttack, rollAttackCount, rollDamage, rollHits, rollWounds, woundTarget, type TargetProfile } from './attack';
 import { expectedValue, parseDice, rollExpr } from './dice';
 import type { WeaponProfile } from '../roster/summary';
 
@@ -117,5 +117,52 @@ describe('staged resolution', () => {
     const e = estimate(plan, { ...marines, models: 100 }, o, 4000);
     expect(e.damage).toBeGreaterThan(2.9);
     expect(e.damage).toBeLessThan(3.8);
+  });
+});
+
+describe('ability effects', () => {
+  it('triples Attacks and Strength and makes every successful wound critical (The Stars Are Right)', async () => {
+    const { noEffects } = await import('./attack');
+    const staff: WeaponProfile = { name: 'Staff of Tomorrow', kind: 'melee', count: 1, range: 'Melee', attacks: '3', skill: '2+', strength: '6', ap: '-3', damage: '2', keywords: ['Devastating Wounds'] };
+    const fx = { ...noEffects(), attacksMult: 3, strengthMult: 3, allWoundsCritical: true };
+    const plan = planAttack(staff, marines, { ...defaultOptions(1), effects: fx });
+    expect(plan.weapon.strength).toBe('18');
+    expect(plan.woundOn).toBe(2); // S18 vs T4
+    expect(plan.critWoundOn).toBe(2); // any successful wound is critical
+    expect(rollAttackCount(plan, { ...defaultOptions(1), effects: fx }).attacks).toBe(9);
+    // Rolls of 2 and 5 are both critical (Devastating Wounds -> mortal); a 1 still fails.
+    const w = rollWounds(plan, { dice: [], hits: 3, autoWounds: 0, crits: 0, sustainedExtra: 0 }, defaultOptions(1), faces(2, 5, 1));
+    expect(w.mortal).toBe(2);
+    expect(w.wounds).toBe(0);
+    expect(describeAttacks(plan, defaultOptions(1))).toBe('1 × (3 × 3) = 9');
+  });
+
+  it('applies critical thresholds, AP, damage and extra weapon abilities', async () => {
+    const { noEffects } = await import('./attack');
+    const fx = { ...noEffects(), critHitOn: 5, apImprove: 1, damageAdd: 1, addKeywords: ['Lethal Hits'] };
+    const plan = planAttack(bolter, marines, { ...defaultOptions(1), effects: fx });
+    expect(plan.critHitOn).toBe(5);
+    expect(plan.saveOn).toBe(5); // AP -1 improved to -2 against Sv3+
+    expect(plan.damageBonus).toBe(1);
+    expect(plan.abilities.lethalHits).toBe(true);
+    const hits = rollHits(plan, 2, defaultOptions(1), faces(5, 4));
+    expect(hits.crits).toBe(1);
+    expect(hits.autoWounds).toBe(1);
+  });
+});
+
+describe('roll-off', () => {
+  it('re-rolls ties and picks the higher roll', async () => {
+    const { rollOffDice } = await import('./dice');
+    const seq = [3, 3, 5, 5, 2, 6];
+    let i = 0;
+    const r = rollOffDice(() => seq[i++]);
+    expect(r.rounds).toEqual([[3, 3], [5, 5], [2, 6]]);
+    expect(r.winner).toBe(1);
+    // fair over many roll-offs
+    let p1 = 0;
+    for (let k = 0; k < 20000; k++) if (rollOffDice().winner === 0) p1++;
+    expect(p1 / 20000).toBeGreaterThan(0.47);
+    expect(p1 / 20000).toBeLessThan(0.53);
   });
 });

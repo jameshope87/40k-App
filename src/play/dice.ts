@@ -67,3 +67,14 @@ export function parseNum(s: string | number | undefined): number {
   const m = /-?\d+/.exec(String(s ?? ''));
   return m ? Number(m[0]) : 0;
 }
+
+/** Roll one D6 each, re-rolling ties, until there is a winner. */
+export function rollOffDice(roll: () => number = () => rollDie(6)): { rounds: [number, number][]; winner: 0 | 1 } {
+  const rounds: [number, number][] = [];
+  for (let i = 0; i < 50; i++) {
+    const r: [number, number] = [roll(), roll()];
+    rounds.push(r);
+    if (r[0] !== r[1]) return { rounds, winner: r[0] > r[1] ? 0 : 1 };
+  }
+  return { rounds, winner: 0 };
+}

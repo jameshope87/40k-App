@@ -23,6 +23,65 @@ export interface TargetProfile {
 
 export type Reroll = 'none' | 'ones' | 'fails';
 
+/**
+ * One-off changes from abilities, stratagems or enhancements, e.g. "triple the
+ * Attacks and Strength of this weapon" or "every successful wound roll scores
+ * a Critical Wound". Entered by the player; the app can't read ability text.
+ */
+export interface AbilityEffects {
+  attacksMult: number;
+  attacksAdd: number;
+  strengthMult: number;
+  strengthAdd: number;
+  /** Improve AP by this much (e.g. 1 turns AP -1 into AP -2). */
+  apImprove: number;
+  damageAdd: number;
+  /** Unmodified hit rolls of this or more are Critical Hits (normally 6). */
+  critHitOn: number;
+  /** Unmodified wound rolls of this or more are Critical Wounds (normally 6). */
+  critWoundOn: number;
+  /** Every successful wound roll scores a Critical Wound. */
+  allWoundsCritical: boolean;
+  /** Extra weapon abilities, e.g. "Lethal Hits", "Sustained Hits 1". */
+  addKeywords: string[];
+}
+
+export const noEffects = (): AbilityEffects => ({
+  attacksMult: 1,
+  attacksAdd: 0,
+  strengthMult: 1,
+  strengthAdd: 0,
+  apImprove: 0,
+  damageAdd: 0,
+  critHitOn: 6,
+  critWoundOn: 6,
+  allWoundsCritical: false,
+  addKeywords: [],
+});
+
+/** How many effects differ from the defaults (for a summary badge). */
+export function countEffects(e: AbilityEffects): number {
+  const d = noEffects();
+  return (
+    Number(e.attacksMult !== d.attacksMult || e.attacksAdd !== d.attacksAdd) +
+    Number(e.strengthMult !== d.strengthMult || e.strengthAdd !== d.strengthAdd) +
+    Number(e.apImprove !== 0) +
+    Number(e.damageAdd !== 0) +
+    Number(e.critHitOn !== 6) +
+    Number(e.critWoundOn !== 6 || e.allWoundsCritical) +
+    e.addKeywords.length
+  );
+}
+
+/** The weapon profile after ability effects (Strength, AP, extra abilities). */
+export function applyEffects(weapon: WeaponProfile, e: AbilityEffects): WeaponProfile {
+  if (!countEffects(e)) return weapon;
+  const S = parseNum(weapon.strength) * e.strengthMult + e.strengthAdd;
+  const ap = parseNum(weapon.ap) - e.apImprove;
+  const keywords = [...weapon.keywords, ...e.addKeywords.filter((k) => !weapon.keywords.some((w) => w.toLowerCase() === k.toLowerCase()))];
+  return { ...weapon, strength: String(S), ap: String(ap), keywords };
+}
+
 export interface AttackOptions {
   attackers: number; // number of models making attacks with this weapon
   halfRange: boolean;
@@ -42,6 +101,8 @@ export interface AttackOptions {
   rerollWounds: Reroll;
   /** Extra damage per attack (e.g. from an ability). */
   damageBonus: number;
+  /** Changes from abilities, stratagems and enhancements. */
+  effects?: AbilityEffects;
 }
 
 export const defaultOptions = (attackers = 1): AttackOptions => ({
@@ -133,6 +194,9 @@ export interface AttackPlan {
   weapon: WeaponProfile;
   abilities: WeaponAbilities;
   attacksExpr: string; // per model, e.g. "2" or "D6"
+  /** Ability effects on the Attacks characteristic: (A × mult) + add per model. */
+  attacksMult: number;
+  attacksAdd: number;
   extraAttacksPerModel: number; // blast, rapid fire (fixed part)
   rapidFireExpr: string | null;
   autoHit: boolean;
@@ -149,10 +213,21 @@ export interface AttackPlan {
   notes: string[];
 }
 
-export function planAttack(weapon: WeaponProfile, target: TargetProfile, o: AttackOptions): AttackPlan {
+export function planAttack(baseWeapon: WeaponProfile, target: TargetProfile, o: AttackOptions): AttackPlan {
+  const fx = o.effects ?? noEffects();
+  const weapon = applyEffects(baseWeapon, fx);
   const ab = parseAbilities(weapon.keywords);
   const notes: string[] = [];
   const melee = weapon.kind === 'melee';
+
+  // Ability effects entered by the player
+  if (fx.attacksMult !== 1 || fx.attacksAdd) {
+    notes.push(`Ability: Attacks ${fx.attacksMult !== 1 ? `×${fx.attacksMult}` : ''}${fx.attacksAdd ? ` ${fx.attacksAdd > 0 ? '+' : ''}${fx.attacksAdd}` : ''} (A${baseWeapon.attacks}).`);
+  }
+  if (fx.strengthMult !== 1 || fx.strengthAdd) notes.push(`Ability: Strength ${baseWeapon.strength} → ${weapon.strength}.`);
+  if (fx.apImprove) notes.push(`Ability: AP ${baseWeapon.ap} → ${weapon.ap}.`);
+  if (fx.damageAdd) notes.push(`Ability: +${fx.damageAdd} Damage.`);
+  if (fx.addKeywords.length) notes.push(`Ability: gains ${fx.addKeywords.map((k) => `[${k.toUpperCase()}]`).join(', ')}.`);
 
   // Attacks
   let extra = 0;
@@ -223,7 +298,12 @@ export function planAttack(weapon: WeaponProfile, target: TargetProfile, o: Atta
   woundMod = clamp(woundMod, -1, 1);
   const baseWound = woundTarget(S, target.toughness);
   const woundOn = clamp(baseWound - woundMod, 2, 6);
-  let critWoundOn = 6;
+  let critWoundOn = clamp(fx.critWoundOn, 2, 6);
+  if (fx.critWoundOn < 6) notes.push(`Ability: wound rolls of ${critWoundOn}+ are Critical Wounds.`);
+  if (fx.allWoundsCritical) {
+    critWoundOn = Math.min(critWoundOn, woundOn);
+    notes.push('Ability: every successful wound roll scores a Critical Wound.');
+  }
   for (const a of ab.anti) {
     if (target.keywords.some((k) => k.toLowerCase() === a.keyword.toLowerCase())) {
       critWoundOn = Math.min(critWoundOn, a.on);
@@ -247,7 +327,8 @@ export function planAttack(weapon: WeaponProfile, target: TargetProfile, o: Atta
   }
 
   // Damage
-  const damageBonus = o.damageBonus;
+  const damageBonus = o.damageBonus + fx.damageAdd;
+  if (fx.critHitOn < 6) notes.push(`Ability: hit rolls of ${clamp(fx.critHitOn, 2, 6)}+ are Critical Hits.`);
   let meltaExpr: string | null = null;
   if (ab.melta && o.halfRange && !melee) {
     meltaExpr = ab.melta;
@@ -260,11 +341,13 @@ export function planAttack(weapon: WeaponProfile, target: TargetProfile, o: Atta
     weapon,
     abilities: ab,
     attacksExpr: weapon.attacks || '1',
+    attacksMult: fx.attacksMult,
+    attacksAdd: fx.attacksAdd,
     extraAttacksPerModel: extra,
     rapidFireExpr,
     autoHit,
     hitOn,
-    critHitOn: 6,
+    critHitOn: clamp(fx.critHitOn, 2, 6),
     woundOn,
     critWoundOn,
     saveOn,
@@ -297,7 +380,7 @@ export function rollAttackCount(plan: AttackPlan, o: AttackOptions, rng: Rng = d
   for (let m = 0; m < o.attackers; m++) {
     const a = rollExpr(plan.attacksExpr, rng);
     rolls.push(...a.rolls);
-    attacks += a.total + plan.extraAttacksPerModel;
+    attacks += Math.max(0, a.total * plan.attacksMult + plan.attacksAdd) + plan.extraAttacksPerModel;
     if (plan.rapidFireExpr) {
       const rf = rollExpr(plan.rapidFireExpr, rng);
       rolls.push(...rf.rolls);
@@ -512,10 +595,15 @@ export function estimate(plan: AttackPlan, target: TargetProfile, o: AttackOptio
 /** Summarise the number of attacks as an expression for display, e.g. "10×2" or "3×D6+1". */
 export function describeAttacks(plan: AttackPlan, o: AttackOptions): string {
   const per = parseDice(plan.attacksExpr);
-  const parts = [`${o.attackers} × ${plan.attacksExpr}`];
+  const changed = plan.attacksMult !== 1 || plan.attacksAdd !== 0;
+  const a = changed
+    ? `(${plan.attacksExpr}${plan.attacksMult !== 1 ? ` × ${plan.attacksMult}` : ''}${plan.attacksAdd ? ` ${plan.attacksAdd > 0 ? '+' : '−'} ${Math.abs(plan.attacksAdd)}` : ''})`
+    : plan.attacksExpr;
+  const parts = [`${o.attackers} × ${a}`];
   if (plan.extraAttacksPerModel) parts.push(`+${plan.extraAttacksPerModel} each (Blast/Cleave)`);
   if (plan.rapidFireExpr) parts.push(`+${plan.rapidFireExpr} each (Rapid Fire)`);
   const fixed = per.count === 0 && (!plan.rapidFireExpr || parseDice(plan.rapidFireExpr).count === 0);
-  const total = fixed ? o.attackers * (per.bonus + plan.extraAttacksPerModel + (plan.rapidFireExpr ? parseNum(plan.rapidFireExpr) : 0)) : undefined;
+  const perModel = Math.max(0, per.bonus * plan.attacksMult + plan.attacksAdd);
+  const total = fixed ? o.attackers * (perModel + plan.extraAttacksPerModel + (plan.rapidFireExpr ? parseNum(plan.rapidFireExpr) : 0)) : undefined;
   return parts.join(' ') + (total !== undefined ? ` = ${total}` : '');
 }
