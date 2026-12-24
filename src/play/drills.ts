@@ -261,3 +261,27 @@ export function drillAdvice(drill: DrillLevel, players: PlayerState[]): string[]
   }
   return out;
 }
+
+/** Phase introductions that would mention rules a drill leaves out. */
+const PHASE_INTRO: Record<string, { upTo: DrillLevel; text: string }> = {
+  command: { upTo: 3, text: 'Check your units’ nerve: any unit below half strength takes a Battle-shock test.' },
+  end: { upTo: 2, text: 'Tidy up and score your victory points for this turn.' },
+};
+
+export function phaseIntro(phaseId: string, intro: string, drill: DrillLevel | undefined): string {
+  const o = PHASE_INTRO[phaseId];
+  return drill && o && drill <= o.upTo ? o.text : intro;
+}
+
+/** What "Add the next layer" switches to, and the rules it brings in. */
+export function nextLayer(drill: DrillLevel): { level: DrillLevel | undefined; title: string; adds: string[] } {
+  if (drill < 4) {
+    const d = drillOf((drill + 1) as DrillLevel);
+    return { level: d.level, title: `Drill ${d.level} · ${d.name}`, adds: d.learn };
+  }
+  return {
+    level: undefined,
+    title: 'The full game',
+    adds: ['Missions with primary and secondary objectives', 'Reserves and Deep Strike', 'Extra deployment rules', `${MAX_ROUNDS} battle rounds`, 'Matched play (event rules), if you want them'],
+  };
+}

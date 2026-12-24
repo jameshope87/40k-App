@@ -145,3 +145,15 @@ describe('units in drills', () => {
     expect(advice).toContain('no ranged weapons');
   });
 });
+
+describe('drill wording', () => {
+  it('simplifies phase intros and describes the next layer', async () => {
+    const { phaseIntro, nextLayer } = await import('./drills');
+    const cmd = TURN.find((p) => p.id === 'command')!;
+    expect(phaseIntro('command', cmd.intro, 2)).not.toMatch(/Command Points/);
+    expect(phaseIntro('command', cmd.intro, 4)).toBe(cmd.intro);
+    expect(phaseIntro('command', cmd.intro, undefined)).toBe(cmd.intro);
+    expect(nextLayer(1).level).toBe(2);
+    expect(nextLayer(4).level).toBeUndefined();
+  });
+});

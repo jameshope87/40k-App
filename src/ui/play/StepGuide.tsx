@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { type ChecklistKind, type Phase, type Step, applies } from '../../play/rules';
-import { type GameState, checklistKey, preBattleProgress, styleOf } from '../../play/game';
+import { type GameState, checklistKey, preBattleProgress, stepShown, styleOf } from '../../play/game';
+import { guideStep, phaseIntro } from '../../play/drills';
 import { parseDice } from '../../play/dice';
 import { Rich } from '../common';
 import { openDice } from '../DiceTray';
@@ -19,7 +20,11 @@ interface Props {
   abilities?: ReactNode;
 }
 
-export default function StepGuide({ game, phase, step, update, helper, abilities }: Props) {
+export default function StepGuide({ game, phase, step: rawStep, update, helper, abilities }: Props) {
+  // In a learning drill, show the step trimmed to the rules the drill teaches.
+  const step = guideStep(rawStep, game.drill);
+  const phaseSteps = phase?.steps.filter((s) => stepShown(game, s)) ?? [];
+  const stepNo = phaseSteps.findIndex((s) => s.id === step.id);
   const full = (game.guidance ?? 'full') === 'full';
   const active = game.players[game.activePlayer];
   const other = game.players[game.activePlayer === 0 ? 1 : 0];
@@ -42,12 +47,12 @@ export default function StepGuide({ game, phase, step, update, helper, abilities
   return (
     <div className="card step-card">
       <div className="tiny muted">
-        {prebattle ? `Pre-battle · step ${preBattleProgress(game).join(' of ')}` : `${phase?.name} · step ${game.step + 1} of ${phase?.steps.length}`}
+        {prebattle ? `Pre-battle · step ${preBattleProgress(game).join(' of ')}` : `${phase?.name} · step ${stepNo + 1} of ${phaseSteps.length}`}
         {' · '}
         <b className="gold">{who}</b>
       </div>
       <h2>{step.title}</h2>
-      {phase && game.step === 0 && full && <p className="small muted" style={{ marginTop: 0 }}>{phase.intro}</p>}
+      {phase && stepNo === 0 && full && <p className="small muted" style={{ marginTop: 0 }}>{phaseIntro(phase.id, phase.intro, game.drill)}</p>}
       <p className="lead">
         <Rich text={step.overview} />
       </p>
