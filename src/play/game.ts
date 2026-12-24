@@ -1,7 +1,8 @@
 /** Game (Play mode) state. Plain JSON so it can be saved and resumed. */
 import type { UnitSheet } from '../roster/summary';
 import { parseNum } from './dice';
-import { MAX_ROUNDS, PRE_BATTLE, TURN, type PlayStyle, applies } from './rules';
+import { PRE_BATTLE, TURN, type PlayStyle, type Step, applies } from './rules';
+import { type DrillLevel, roundsFor, stepInDrill } from './drills';
 import { uid } from '../roster/model';
 
 export type MoveKind = 'none' | 'stationary' | 'normal' | 'advance' | 'fallback' | 'ingress';
@@ -76,6 +77,8 @@ export interface GameState {
   guidance?: 'full' | 'compact';
   /** Casual game or matched play (event rules). */
   style?: PlayStyle;
+  /** Learning drill being played; undefined for a full game. */
+  drill?: DrillLevel;
   log: LogEntry[];
 }
 
@@ -207,20 +210,50 @@ export function styleOf(g: GameState): PlayStyle {
   return g.style ?? 'casual';
 }
 
+/** Whether a step is part of this game (its play style and learning drill). */
+export function stepShown(g: GameState, step: Step): boolean {
+  return applies(step, styleOf(g)) && stepInDrill(step, g.drill);
+}
+
+export function maxRounds(g: GameState): number {
+  return roundsFor(g.drill);
+}
+
+/** Next/previous step of the current turn that is part of this game. */
+function turnStepFrom(g: GameState, phase: number, step: number, dir: 1 | -1): { phase: number; step: number } | undefined {
+  const all = TURN.flatMap((p, pi) => p.steps.map((s, si) => ({ phase: pi, step: si, shown: stepShown(g, s) })));
+  // Position relative to the whole turn; step -1 / steps.length mean "before" / "after" the phase.
+  const at = TURN.slice(0, phase).reduce((n, p) => n + p.steps.length, 0) + step;
+  for (let i = at + dir; i >= 0 && i < all.length; i += dir) if (all[i].shown) return { phase: all[i].phase, step: all[i].step };
+  return undefined;
+}
+
+function goToTurnStart(g: GameState) {
+  const first = turnStepFrom(g, 0, -1, 1)!;
+  g.phase = first.phase;
+  g.step = first.step;
+}
+
+function goToTurnEnd(g: GameState) {
+  const last = turnStepFrom(g, TURN.length, 0, -1)!;
+  g.phase = last.phase;
+  g.step = last.step;
+}
+
 /** Index of the next/previous pre-battle step that applies to the game's play style. */
 function preStepFrom(g: GameState, from: number, dir: 1 | -1): number | undefined {
-  for (let i = from + dir; i >= 0 && i < PRE_BATTLE.length; i += dir) if (applies(PRE_BATTLE[i], styleOf(g))) return i;
+  for (let i = from + dir; i >= 0 && i < PRE_BATTLE.length; i += dir) if (stepShown(g, PRE_BATTLE[i])) return i;
   return undefined;
 }
 
 /** Make sure the current pre-battle step applies (e.g. after switching play style). */
 export function normalisePreStep(g: GameState) {
-  if (g.stage === 'prebattle' && !applies(PRE_BATTLE[g.preStep], styleOf(g))) g.preStep = preStepFrom(g, g.preStep, 1) ?? preStepFrom(g, g.preStep, -1) ?? 0;
+  if (g.stage === 'prebattle' && !stepShown(g, PRE_BATTLE[g.preStep])) g.preStep = preStepFrom(g, g.preStep, 1) ?? preStepFrom(g, g.preStep, -1) ?? 0;
 }
 
 /** Pre-battle position for display: [number, total] counting only steps that apply. */
 export function preBattleProgress(g: GameState): [number, number] {
-  const list = PRE_BATTLE.filter((s) => applies(s, styleOf(g)));
+  const list = PRE_BATTLE.filter((s) => stepShown(g, s));
   return [list.indexOf(PRE_BATTLE[g.preStep]) + 1, list.length];
 }
 
@@ -264,25 +297,22 @@ export function nextStep(prev: GameState): GameState {
       g.stage = 'battle';
       g.round = 1;
       g.activePlayer = g.firstPlayer;
-      g.phase = 0;
-      g.step = 0;
+      goToTurnStart(g);
       resetTurnFlags(g);
       log(g, `Battle round 1 begins. ${g.players[g.activePlayer].name} takes the first turn.`);
     }
     return g;
   }
   if (g.stage === 'ended') return g;
-  const phase = TURN[g.phase];
-  if (g.step < phase.steps.length - 1) {
-    g.step++;
-  } else if (g.phase < TURN.length - 1) {
-    g.phase++;
-    g.step = 0;
+  const next = turnStepFrom(g, g.phase, g.step, 1);
+  if (next) {
+    g.phase = next.phase;
+    g.step = next.step;
   } else {
     // End of this player's turn.
     const second = g.activePlayer !== g.firstPlayer;
     if (second) {
-      if (g.round >= MAX_ROUNDS) {
+      if (g.round >= maxRounds(g)) {
         g.stage = 'ended';
         log(g, 'The battle is over.');
         return g;
@@ -291,8 +321,7 @@ export function nextStep(prev: GameState): GameState {
       log(g, `Battle round ${g.round} begins.`);
     }
     g.activePlayer = (g.activePlayer === 0 ? 1 : 0) as 0 | 1;
-    g.phase = 0;
-    g.step = 0;
+    goToTurnStart(g);
     resetTurnFlags(g);
     log(g, `${g.players[g.activePlayer].name}'s turn.`);
   }
@@ -309,17 +338,16 @@ export function prevStep(prev: GameState): GameState {
     g.stage = 'battle';
     return g;
   }
-  if (g.step > 0) g.step--;
-  else if (g.phase > 0) {
-    g.phase--;
-    g.step = TURN[g.phase].steps.length - 1;
+  const prevInTurn = turnStepFrom(g, g.phase, g.step, -1);
+  if (prevInTurn) {
+    g.phase = prevInTurn.phase;
+    g.step = prevInTurn.step;
   } else if (!(g.round === 1 && g.activePlayer === g.firstPlayer)) {
     // Back into the previous player's End of turn (flags are not restored).
     const wasSecond = g.activePlayer !== g.firstPlayer;
     if (!wasSecond) g.round--;
     g.activePlayer = (g.activePlayer === 0 ? 1 : 0) as 0 | 1;
-    g.phase = TURN.length - 1;
-    g.step = TURN[g.phase].steps.length - 1;
+    goToTurnEnd(g);
   } else {
     g.stage = 'prebattle';
     g.preStep = preStepFrom(g, PRE_BATTLE.length, -1) ?? PRE_BATTLE.length - 1;
@@ -336,6 +364,13 @@ export function jumpTo(prev: GameState, phase: number, step = 0): GameState {
   const g = structuredClone(prev);
   g.phase = phase;
   g.step = step;
+  // Land on the first step of the phase that is part of this game.
+  const steps = TURN[phase].steps;
+  if (!stepShown(g, steps[step])) {
+    const i = steps.findIndex((s) => stepShown(g, s));
+    if (i < 0) return structuredClone(prev);
+    g.step = i;
+  }
   return g;
 }
 
@@ -362,6 +397,73 @@ export function adjustWounds(u: UnitState, delta: number) {
         u.modelsRemaining++;
         u.woundsLost = u.woundsPerModel - 1;
       }
+    }
+  }
+}
+
+// ---- learning drills --------------------------------------------------------
+
+/**
+ * Switch drill (or to the full game with undefined) without losing the game.
+ * Units, scores, round and turn are kept. If the current step isn't part of the
+ * new drill, play moves on to the next one in the turn that is.
+ */
+export function setDrill(prev: GameState, drill: DrillLevel | undefined): GameState {
+  const g = structuredClone(prev);
+  g.drill = drill;
+  if (drill) g.style = 'casual';
+  normalisePreStep(g);
+  if (g.stage === 'battle' && !stepShown(g, TURN[g.phase].steps[g.step])) {
+    const next = turnStepFrom(g, g.phase, g.step, 1);
+    if (next) {
+      g.phase = next.phase;
+      g.step = next.step;
+    } else goToTurnEnd(g);
+  }
+  return g;
+}
+
+/** A new game with the same players and units, back at full strength (e.g. for the next drill). */
+export function rematch(prev: GameState, drill: DrillLevel | undefined = prev.drill): GameState {
+  const players = structuredClone(prev.players).map((p) => ({
+    ...p,
+    cp: 0,
+    vpPrimary: 0,
+    vpSecondary: 0,
+    units: p.units.map((u) => ({
+      ...makeUnitState(u.sheet),
+      uid: u.uid,
+      startingModels: u.startingModels,
+      modelsRemaining: u.startingModels,
+      attachedTo: u.attachedTo,
+      attachedAs: u.attachedAs,
+      entryId: u.entryId,
+      selUid: u.selUid,
+    })),
+  })) as [PlayerState, PlayerState];
+  const g = newGame(players[0], players[1]);
+  g.guidance = prev.guidance;
+  g.style = drill ? 'casual' : prev.style;
+  g.drill = drill;
+  return g;
+}
+
+// ---- adding units to a game ---------------------------------------------------
+
+/** Add a unit before or during a game. Mutates the draft. */
+export function addUnit(g: GameState, side: 0 | 1, unit: UnitState) {
+  g.players[side].units.push(unit);
+  if (g.stage === 'battle') log(g, `${unit.sheet.customName || unit.sheet.name} added to the game.`, side);
+}
+
+/** Take a unit out of the game entirely, detaching anything attached to it. Mutates the draft. */
+export function removeUnit(g: GameState, side: 0 | 1, unitUid: string) {
+  const p = g.players[side];
+  p.units = p.units.filter((u) => u.uid !== unitUid);
+  for (const u of p.units) {
+    if (u.attachedTo === unitUid) {
+      u.attachedTo = undefined;
+      u.attachedAs = undefined;
     }
   }
 }
