@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KNOWN_SOURCES, type DataSource, exportCachedFiles, forgetSource, listCachedFiles, loadSource, parseDataBundle, storeLocalFile } from '../bsdata/loader';
+import { KNOWN_SOURCES, type DataSource, exportCachedFiles, forgetSource, listCachedFiles, loadSource, parseDataBundle, resolveSource, sameSource, sourceLocation, storeLocalFile } from '../bsdata/loader';
 import { saveTextFile, safeFileName } from '../files';
 import { clearIndexCache } from '../useCatalogue';
 import { settingsStore, useStore } from '../store';
@@ -11,23 +11,27 @@ export default function DataSources() {
   const [status, setStatus] = useState('');
   const [repo, setRepo] = useState('');
   const [branch, setBranch] = useState('main');
+  const [folder, setFolder] = useState('');
   const sources = [...KNOWN_SOURCES, ...settings.customSources];
+  const current = resolveSource(settings.source, settings.customSources);
 
   const refreshCached = () => listCachedFiles(settings.source).then(setCached);
   useEffect(() => {
     refreshCached();
-  }, [settings.source.repo, settings.source.branch]);
+  }, [settings.source.repo, settings.source.branch, settings.source.path]);
 
   const choose = (s: DataSource) => settingsStore.set({ ...settings, source: s });
 
   const addCustom = () => {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo.trim())) {
-      alert('Enter a GitHub repository as owner/name, e.g. BSData/wh40k-11e');
+      alert('Enter a GitHub repository as owner/name, e.g. wn-mitch/40kdc-data');
       return;
     }
-    const s: DataSource = { repo: repo.trim(), branch: branch.trim() || 'main', label: `${repo.trim()} (custom)` };
-    settingsStore.set({ ...settings, customSources: [...settings.customSources, s], source: s });
+    const path = folder.trim().replace(/^\/+|\/+$/g, '') || undefined;
+    const s: DataSource = { repo: repo.trim(), branch: branch.trim() || 'main', path, label: `${repo.trim()}${path ? `/${path}` : ''} (custom)` };
+    settingsStore.set({ ...settings, customSources: [...settings.customSources.filter((c) => !sameSource(c, s)), s], source: s });
     setRepo('');
+    setFolder('');
   };
 
   const update = async () => {
@@ -99,30 +103,45 @@ export default function DataSources() {
         <div className="card">
           <h3>Game data</h3>
           <p className="small muted">
-            Army data is downloaded from <a href="https://github.com/BSData">BSData</a> repositories on GitHub (the same community data used by BattleScribe
-            and New Recruit) and kept on this device for offline use.
+            Army data is downloaded from GitHub repositories in the BattleScribe / New Recruit data format, and kept on this device for offline use.
           </p>
           {sources.map((s) => (
-            <label key={`${s.repo}@${s.branch}`} className="opt">
-              <input type="radio" checked={settings.source.repo === s.repo && settings.source.branch === s.branch} onChange={() => choose(s)} />
+            <label key={`${s.repo}@${s.branch}:${s.path ?? ''}`} className="opt" style={{ alignItems: 'flex-start' }}>
+              <input type="radio" checked={sameSource(settings.source, s)} onChange={() => choose(s)} style={{ marginTop: 3 }} />
               <span className="name">
                 {s.label}
                 <span className="tiny muted" style={{ display: 'block' }}>
-                  github.com/{s.repo} ({s.branch})
+                  {sourceLocation(s)}
                 </span>
+                {s.note && (
+                  <span className="tiny gold" style={{ display: 'block' }}>
+                    {s.note}
+                  </span>
+                )}
+                {s.credit && (
+                  <span className="tiny muted" style={{ display: 'block' }}>
+                    {s.credit}
+                  </span>
+                )}
               </span>
             </label>
           ))}
-          <div className="row" style={{ marginTop: 10 }}>
-            <input placeholder="owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} className="grow" />
-            <input placeholder="branch" value={branch} onChange={(e) => setBranch(e.target.value)} style={{ width: 100 }} />
-            <button onClick={addCustom}>Add</button>
-          </div>
+          <details style={{ marginTop: 8 }}>
+            <summary className="small">Add another GitHub source</summary>
+            <div className="row" style={{ marginTop: 6 }}>
+              <input placeholder="owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} className="grow" aria-label="Repository" />
+              <input placeholder="branch" value={branch} onChange={(e) => setBranch(e.target.value)} style={{ width: 90 }} aria-label="Branch" />
+              <input placeholder="folder (optional)" value={folder} onChange={(e) => setFolder(e.target.value)} style={{ width: 140 }} aria-label="Folder" />
+              <button onClick={addCustom}>Add</button>
+            </div>
+          </details>
         </div>
 
         <div className="card">
           <h3>Offline cache</h3>
-          <p className="small muted">{cached.length} file(s) stored for this source.</p>
+          <p className="small muted">
+            {cached.length} file(s) stored for <b>{current.label}</b>.
+          </p>
           <div className="row">
             <button onClick={update}>Download latest data</button>
             <label className="btn">

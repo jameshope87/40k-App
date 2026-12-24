@@ -38,6 +38,15 @@ describe.skipIf(!dir)('complex wargear (Blood Angels)', () => {
     }
     return undefined;
   };
+  const groupWith = (n: Node, re: RegExp): Node | undefined => {
+    for (const c of n.children) {
+      if (c.kind !== 'group') continue;
+      if (c.children.some((e) => e.kind === 'entry' && re.test(e.name))) return c;
+      const inner = groupWith(c, re);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
   const messages = (ev: Evaluator) => ev.validate().map((i) => i.message);
   const unitIssues = (ev: Evaluator, re: RegExp) => messages(ev).filter((m) => re.test(m));
 
@@ -52,7 +61,8 @@ describe.skipIf(!dir)('complex wargear (Blood Angels)', () => {
     expect(models().map((m) => m.sel.count)).toEqual([5]);
 
     const giveEviscerator = (m: RSel) => {
-      const melee = groupNamed(m.node, 'Melee Weapon')!;
+      // Find the "choose one" group that offers an eviscerator (its name differs between datasets).
+      const melee = groupNamed(m.node, 'Melee Weapon') ?? groupWith(m.node, /eviscerator/i)!;
       const evisc = groupEntries(melee).find((e) => /eviscerator/i.test(e.name))!;
       roster = chooseInGroup(ev, roster, m.sel.uid, melee, evisc);
       ev = new Evaluator(index, roster);

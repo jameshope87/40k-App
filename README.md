@@ -2,7 +2,7 @@
 
 An unofficial web app, also packaged for Android, for:
 
-1. **Building army lists** from the community-maintained [BSData](https://github.com/BSData) catalogues. This is the same data BattleScribe and New Recruit use, and it covers every faction.
+1. **Building army lists** from community-maintained army data in the BattleScribe / New Recruit format. By default this is [40kdc-data](https://github.com/wn-mitch/40kdc-data), which covers every faction.
 2. **Playing a game step by step.** The app walks both players through every step of the battle:
    - a short rules summary for the current step
    - which dice to roll, with one-tap dice buttons
@@ -11,14 +11,14 @@ An unofficial web app, also packaged for Android, for:
 
 It runs in any modern browser, installs as a PWA (offline capable) and builds as a native Android app with Capacitor.
 
-> **Data source status (November 2026):** on 12 November 2026 GitHub removed the BSData Warhammer repositories (including `wh40k-11e` and `wh40k-10e`) after a DMCA takedown notice from Games Workshop. Until BSData or another source makes data available, new factions cannot be downloaded. Lists, games and photos already saved on a device are unaffected, and factions already opened on a device keep working offline. Play mode's dice, scoring and custom-target attack helper don't need any army data. The app reads the BattleScribe data format from any GitHub repository you choose under **Data sources**.
+> **Data source status:** on 12 November 2026 GitHub removed the BSData Warhammer repositories (including `wh40k-11e` and `wh40k-10e`) after a DMCA takedown notice from Games Workshop. The app now defaults to **[40kdc-data](https://github.com/wn-mitch/40kdc-data)**, a community dataset of unit stats, points and weapon profiles whose ability text is written by the project rather than copied from official rules. Data from 40kdc-data is © Alpaca Software, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Lists, games and photos saved on a device are unaffected; lists built from BSData keep using the BSData files already on that device.
 
-> Unofficial fan-made tool, not affiliated with or endorsed by Games Workshop. Warhammer 40,000 is a trademark of Games Workshop. No rules text is bundled with the app. Unit, weapon and ability text is downloaded from BSData at runtime. The turn-by-turn summaries in Play mode are short paraphrased reminders written for this app. Always check the official Core Rules.
+> Unofficial fan-made tool, not affiliated with or endorsed by Games Workshop. Warhammer 40,000 is a trademark of Games Workshop. No rules text is bundled with the app. Unit, weapon and ability text is downloaded from the selected data source at runtime. The turn-by-turn summaries in Play mode are short paraphrased reminders written for this app. Always check the official Core Rules.
 
 ## Features
 
 ### List builder
-- Choose a data source. The default was `BSData/wh40k-11e` (11th edition), currently unavailable (see above). Any GitHub repository in the BattleScribe data format (JSON or XML) can be added, and files can also be loaded from the device.
+- Choose a data source. The default is `wn-mitch/40kdc-data` (folder `bsdata/json`, 11th edition). Any GitHub repository, or folder within one, holding BattleScribe-format data (JSON or XML) can be added, and files can also be loaded from the device.
 - Pick a faction, then add units grouped by battlefield role, with search.
 - Configure options: model counts, wargear choices, enhancements, warlord, detachment, battle size.
 - **Model loadouts:** split models off a squad ("Split off 1") so they can take different wargear, e.g. 4× chainsword + 1× eviscerator. Groups with identical wargear can be merged back.
@@ -104,7 +104,7 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that wra
 
 | Area | Files |
 | --- | --- |
-| BSData download, caching, XML→JSON | `src/bsdata/loader.ts`, `src/bsdata/xml.ts` |
+| Data download (GitHub repo or folder), caching, XML→JSON | `src/bsdata/loader.ts`, `src/bsdata/xml.ts` |
 | Resolving entries, links, profiles and rules into a node tree | `src/bsdata/index.ts` |
 | Rules engine: modifiers, conditions, repeats, constraints, costs, validation, default selections | `src/bsdata/engine.ts` |
 | Roster model, editing operations, datasheet extraction | `src/roster/*` |

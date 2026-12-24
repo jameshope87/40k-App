@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { rostersStore, saveRoster, deleteRoster, useStore } from '../store';
+import { rostersStore, saveRoster, deleteRoster, settingsStore, useStore } from '../store';
 import { useIndex } from '../useCatalogue';
 import { Evaluator, type RSel } from '../bsdata/engine';
 import type { GameIndex, Node } from '../bsdata/index';
@@ -10,7 +10,7 @@ import Datasheet from './Datasheet';
 import { describeUnit } from '../roster/summary';
 import { addRoot, chooseInGroup, duplicateSelection, mergeSelection, removeSelection, renameSelection, rosterToText, setAttachment, setChildCount, setSelectionCount, splitSelection } from '../roster/ops';
 import type { Roster } from '../roster/model';
-import { KNOWN_SOURCES } from '../bsdata/loader';
+import { resolveSource } from '../bsdata/loader';
 import { PhotoManager, UnitThumb } from './Photos';
 import { safeFileName, saveTextFile } from '../files';
 
@@ -229,7 +229,7 @@ function AddUnits({ ev, index, onAdd }: { ev: Evaluator; index: GameIndex; onAdd
 export default function RosterEditor({ uid }: { uid: string }) {
   const rosters = useStore(rostersStore);
   const roster = rosters.find((r) => r.uid === uid);
-  const source = roster ? (KNOWN_SOURCES.find((s) => s.repo === roster.source.repo && s.branch === roster.source.branch) ?? { ...roster.source, label: roster.source.repo }) : undefined;
+  const source = roster ? resolveSource(roster.source, settingsStore.get().customSources) : undefined;
   const { index, error, progress } = useIndex(source, roster?.catalogueFile);
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState<'army' | 'add'>('army');
@@ -414,6 +414,7 @@ export default function RosterEditor({ uid }: { uid: string }) {
                       ))}
                   </div>
                 ))}
+                {source?.credit && <p className="tiny muted" style={{ marginTop: 16 }}>{source.credit}</p>}
               </div>
             </div>
           </>

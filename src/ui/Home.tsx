@@ -67,7 +67,7 @@ export default function Home() {
             <div className="card" style={{ padding: 0 }}>
               {!rosters.length && (
                 <p className="muted" style={{ padding: 14, margin: 0 }}>
-                  No army lists yet. Create one from any faction in the BSData catalogues.
+                  No army lists yet. Create one from any faction in the community army data.
                 </p>
               )}
               {rosters.map((r) => (
@@ -134,11 +134,11 @@ export default function Home() {
           </section>
         </div>
         <p className="banner" style={{ marginTop: 24 }}>
-          Unofficial fan-made tool. Army data comes from the community-maintained{' '}
-          <a href="https://github.com/BSData" target="_blank" rel="noreferrer">
-            BSData
+          Unofficial fan-made tool. Army data is downloaded from community-maintained data sources (by default{' '}
+          <a href="https://github.com/wn-mitch/40kdc-data" target="_blank" rel="noreferrer">
+            40kdc-data
           </a>{' '}
-          catalogues. Warhammer 40,000 is a trademark of Games Workshop. This app is not affiliated with or endorsed by Games Workshop.
+          by Alpaca Software, CC BY 4.0). Warhammer 40,000 is a trademark of Games Workshop. This app is not affiliated with or endorsed by Games Workshop.
         </p>
       </div>
     </>

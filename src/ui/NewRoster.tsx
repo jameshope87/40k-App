@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { settingsStore, saveRoster, useStore } from '../store';
 import { useSource, getIndex } from '../useCatalogue';
-import { fileLabel } from '../bsdata/loader';
+import { fileLabel, resolveSource } from '../bsdata/loader';
 import { navigate } from '../router';
 import { ErrorBox, Loading } from './common';
 import { Evaluator } from '../bsdata/engine';
@@ -9,6 +9,7 @@ import { type Roster, uid } from '../roster/model';
 
 export default function NewRoster() {
   const settings = useStore(settingsStore);
+  const source = resolveSource(settings.source, settings.customSources);
   const { ls, error, progress } = useSource(settings.source);
   const [filter, setFilter] = useState('');
   const [name, setName] = useState('');
@@ -27,7 +28,7 @@ export default function NewRoster() {
       const roster: Roster = {
         uid: uid(),
         name: name.trim() || `${fileLabel(file).replace(/^.* - /, '')} list`,
-        source: { repo: settings.source.repo, branch: settings.source.branch },
+        source: { repo: settings.source.repo, branch: settings.source.branch, path: settings.source.path },
         gameSystemId: index.gameSystem.id,
         catalogueId: index.catalogue.id,
         catalogueFile: file,
@@ -62,15 +63,22 @@ export default function NewRoster() {
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tournament 2000pts" />
           </label>
           <div className="small muted">
-            Data source: <b>{settings.source.label}</b> ·{' '}
+            Data source: <b>{source.label}</b> ·{' '}
             <a href="#/data" className="small">
               change
             </a>
+            {source.note && <div className="tiny gold">{source.note}</div>}
+            {source.credit && <div className="tiny">{source.credit}</div>}
           </div>
         </div>
         {busy && <Loading text={busy} />}
         {createError && <ErrorBox error={createError} />}
         {error && <ErrorBox error={error} onRetry={() => location.reload()} />}
+        {error && (
+          <p className="small">
+            <a href="#/data">Choose another data source</a>, for example the 40kdc-data community source.
+          </p>
+        )}
         {!ls && !error && <Loading text={progress} />}
         {ls && !busy && (
           <>

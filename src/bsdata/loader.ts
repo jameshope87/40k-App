@@ -1,7 +1,7 @@
 /**
- * Fetches BSData repositories (the community-maintained data that
- * BattleScribe / New Recruit use), caches the files in IndexedDB and turns
- * them into `RawDataFile`s.
+ * Fetches army data in the BattleScribe format (as used by BattleScribe and
+ * New Recruit) from GitHub repositories, caches the files in IndexedDB and
+ * turns them into `RawDataFile`s.
  */
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import type { RawDataFile } from './types';
@@ -11,13 +11,51 @@ export interface DataSource {
   /** GitHub "owner/repo" */
   repo: string;
   branch: string;
+  /** Folder within the repository that holds the data files (default: the top level). */
+  path?: string;
   label: string;
+  /** Attribution the data's licence asks for, shown wherever the source is named. */
+  credit?: string;
+  /** Short note shown under the source, e.g. that it is no longer available. */
+  note?: string;
 }
 
 export const KNOWN_SOURCES: DataSource[] = [
-  { repo: 'BSData/wh40k-11e', branch: 'main', label: 'Warhammer 40,000 — 11th Edition (BSData)' },
-  { repo: 'BSData/wh40k-10e', branch: 'main', label: 'Warhammer 40,000 — 10th Edition (BSData, legacy)' },
+  {
+    repo: 'wn-mitch/40kdc-data',
+    branch: 'main',
+    path: 'bsdata/json',
+    label: 'Warhammer 40,000 — 11th Edition (40kdc-data, community)',
+    credit: 'Army data from 40kdc-data by Alpaca Software (github.com/wn-mitch/40kdc-data), licensed CC BY 4.0. Ability text is the project’s own wording, not official rules text.',
+  },
+  {
+    repo: 'BSData/wh40k-11e',
+    branch: 'main',
+    label: 'Warhammer 40,000 — 11th Edition (BSData)',
+    note: 'Removed from GitHub in November 2026. Only files already on this device can be used.',
+  },
+  {
+    repo: 'BSData/wh40k-10e',
+    branch: 'main',
+    label: 'Warhammer 40,000 — 10th Edition (BSData, legacy)',
+    note: 'Removed from GitHub in November 2026. Only files already on this device can be used.',
+  },
 ];
+
+/** The same source? (repository, branch and folder all match) */
+export function sameSource(a: Pick<DataSource, 'repo' | 'branch' | 'path'>, b: Pick<DataSource, 'repo' | 'branch' | 'path'>) {
+  return a.repo === b.repo && a.branch === b.branch && (a.path ?? '') === (b.path ?? '');
+}
+
+/** Full details for a source a roster was built from (label and credit for known sources). */
+export function resolveSource(ref: { repo: string; branch: string; path?: string }, custom: DataSource[] = []): DataSource {
+  return [...KNOWN_SOURCES, ...custom].find((s) => sameSource(s, ref)) ?? { ...ref, label: ref.path ? `${ref.repo}/${ref.path}` : ref.repo };
+}
+
+/** Display form, e.g. "wn-mitch/40kdc-data/bsdata/json (main)". */
+export function sourceLocation(src: DataSource) {
+  return `github.com/${src.repo}${src.path ? `/${src.path}` : ''} (${src.branch})`;
+}
 
 export interface RepoFile {
   name: string;
@@ -40,7 +78,8 @@ const store = typeof indexedDB !== 'undefined' ? createStore('muster-bsdata', 'f
 const DATA_EXT = /\.(json|gst|cat)$/i;
 
 function sourceKey(src: DataSource) {
-  return `${src.repo}@${src.branch}`;
+  // Sources without a folder keep their original key, so existing caches still match.
+  return `${src.repo}@${src.branch}${src.path ? `:${src.path}` : ''}`;
 }
 
 /** The repository could not be found (deleted, renamed, made private or taken down). */
@@ -76,7 +115,8 @@ export async function listRepoFiles(src: DataSource): Promise<RepoFile[]> {
     }
   };
   try {
-    const res = await get(`https://api.github.com/repos/${src.repo}/contents?ref=${encodeURIComponent(src.branch)}`, {
+    const folder = src.path ? `/${src.path.split('/').map(encodeURIComponent).join('/')}` : '';
+    const res = await get(`https://api.github.com/repos/${src.repo}/contents${folder}?ref=${encodeURIComponent(src.branch)}`, {
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) {
@@ -97,8 +137,11 @@ export async function listRepoFiles(src: DataSource): Promise<RepoFile[]> {
       throw new Error(`jsDelivr ${res.status}`);
     }
     const json = (await res.json()) as { files: { name: string; size: number; hash?: string }[] };
+    const prefix = src.path ? `${src.path.replace(/^\/+|\/+$/g, '')}/` : '';
     return json.files
       .map((f) => ({ name: f.name.replace(/^\//, ''), size: f.size, sha: f.hash }))
+      .filter((f) => f.name.startsWith(prefix))
+      .map((f) => ({ ...f, name: f.name.slice(prefix.length) }))
       .filter((f) => !f.name.includes('/') && DATA_EXT.test(f.name));
   } catch (e) {
     errors.push(String(e));
@@ -110,7 +153,8 @@ export async function listRepoFiles(src: DataSource): Promise<RepoFile[]> {
 }
 
 function rawUrl(src: DataSource, file: string) {
-  return `https://raw.githubusercontent.com/${src.repo}/${src.branch}/${file.split('/').map(encodeURIComponent).join('/')}`;
+  const parts = [...(src.path ? src.path.split('/') : []), ...file.split('/')].filter(Boolean);
+  return `https://raw.githubusercontent.com/${src.repo}/${src.branch}/${parts.map(encodeURIComponent).join('/')}`;
 }
 
 /** Parse a data file's text (JSON or XML) into a RawDataFile. */
@@ -217,7 +261,7 @@ export interface DataBundle {
   format: typeof DATA_BUNDLE_FORMAT;
   version: 1;
   exportedAt: number;
-  source: { repo: string; branch: string };
+  source: { repo: string; branch: string; path?: string };
   note: string;
   files: { name: string; text: string }[];
 }
@@ -232,7 +276,7 @@ export async function exportCachedFiles(src: DataSource): Promise<DataBundle> {
     format: DATA_BUNDLE_FORMAT,
     version: 1,
     exportedAt: Date.now(),
-    source: { repo: src.repo, branch: src.branch },
+    source: { repo: src.repo, branch: src.branch, path: src.path },
     note: 'Personal copy of cached army data, for moving to your own devices. Please do not share or upload it.',
     files,
   };
@@ -288,6 +332,31 @@ function normalise(s: string) {
 
 export type ProgressFn = (message: string) => void;
 
+const NAME_NOISE = new Set(['the', 'of']);
+
+function nameTokens(s: string) {
+  return new Set(normalise(s).split(' ').filter((t) => t && !NAME_NOISE.has(t)));
+}
+
+/**
+ * Files whose names share words with a catalogue name, best match first. A
+ * catalogue link names the catalogue (e.g. "Imperium - Adeptus Astartes -
+ * Space Marines"), which need not match its file name ("Imperium - Space
+ * Marines.json"), so we rank by how much of each file name the link covers.
+ */
+export function rankFilesByName<T extends { name: string }>(files: T[], catalogueName: string): T[] {
+  const want = nameTokens(catalogueName);
+  return files
+    .map((f) => {
+      const have = nameTokens(fileLabel(f.name));
+      const common = [...have].filter((t) => want.has(t)).length;
+      return { f, score: have.size ? common / have.size : 0, common };
+    })
+    .filter((x) => x.common > 0)
+    .sort((a, b) => b.score - a.score || b.common - a.common)
+    .map((x) => x.f);
+}
+
 /**
  * A loaded source. Only the game system is loaded up front; catalogues (which
  * can be several MB each) are loaded on demand together with the library
@@ -295,6 +364,8 @@ export type ProgressFn = (message: string) => void;
  */
 export class LoadedSource {
   readonly files = new Map<string, RawDataFile>();
+  /** Files whose catalogue links have been loaded. */
+  private linksLoaded = new Set<string>();
   gameSystem!: RawDataFile;
   private fileById = new Map<string, string>();
 
@@ -349,34 +420,32 @@ export class LoadedSource {
     const file = this.repoFiles.find((f) => f.name === fileName) ?? { name: fileName };
     onProgress?.(`Loading ${fileLabel(fileName)}…`);
     const cat = await this.loadFile(file);
-    for (const link of cat.catalogueLinks ?? []) {
-      if (this.catalogueById(link.targetId)) continue;
-      await this.loadCatalogueById(link.targetId, link.name, onProgress);
-    }
+    // Load what it links to (once per file, so circular links don't loop).
+    if (this.linksLoaded.has(fileName)) return cat;
+    this.linksLoaded.add(fileName);
+    for (const link of cat.catalogueLinks ?? []) await this.loadCatalogueById(link.targetId, link.name, onProgress);
     return cat;
   }
 
   async loadCatalogueById(id: string, nameHint?: string, onProgress?: ProgressFn): Promise<RawDataFile | undefined> {
-    const known = this.catalogueById(id);
-    if (known) return known;
+    const knownFile = this.fileById.get(id);
+    if (knownFile) return this.loadCatalogue(knownFile, onProgress);
     const remembered = readIdMap()[id];
     const candidates: RepoFile[] = [];
     if (remembered) {
       const f = this.repoFiles.find((r) => r.name === remembered);
       if (f) candidates.push(f);
     }
-    if (nameHint) {
-      const hint = normalise(nameHint);
-      const byName = this.repoFiles.filter((f) => normalise(fileLabel(f.name)).includes(hint) || hint.includes(normalise(fileLabel(f.name))));
-      candidates.push(...byName.filter((f) => !candidates.includes(f)));
-    }
+    if (nameHint) candidates.push(...rankFilesByName(this.repoFiles, nameHint).filter((f) => !candidates.includes(f)));
     // Fall back to libraries, then everything else.
     candidates.push(...this.repoFiles.filter((f) => isLibraryFile(f.name) && !candidates.includes(f)));
     candidates.push(...this.repoFiles.filter((f) => !candidates.includes(f)));
+    // Open candidates one by one, but only follow the links of the one that matches.
     for (const f of candidates) {
       if (this.files.has(f.name)) continue;
-      const data = await this.loadCatalogue(f.name, onProgress);
-      if (data.id === id) return data;
+      onProgress?.(`Looking for ${nameHint ?? 'a linked catalogue'}…`);
+      const data = await this.loadFile(f);
+      if (data.id === id) return this.loadCatalogue(f.name, onProgress);
     }
     return undefined;
   }

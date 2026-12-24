@@ -76,6 +76,12 @@ export function splitKeywords(s: string): string[] {
 
 const NON_KEYWORD_CATEGORIES = /^(configuration|reference|unit|warlord|order of battle|crucible|3dp detachment|allies:)/i;
 
+/** Whether a selection is (or wraps) a weapon, so it isn't listed again as an upgrade. */
+function carriesWeapon(r: RSel): boolean {
+  if (r.node.infos.some((i) => i.profile && /weapon/i.test(i.profile.typeName ?? ''))) return true;
+  return r.children.some((c) => c.node.type === 'upgrade' && carriesWeapon(c));
+}
+
 export function describeUnit(ev: Evaluator, unit: RSel): UnitSheet {
   const stats: StatLine[] = [];
   const weapons = new Map<string, WeaponProfile>();
@@ -91,8 +97,9 @@ export function describeUnit(ev: Evaluator, unit: RSel): UnitSheet {
       models += mult;
       const nm = ev.nameOf(r.node, r);
       composition.set(nm, (composition.get(nm) ?? 0) + mult);
-    } else if (r !== unit && r.node.type === 'upgrade' && !r.node.infos.some((i) => i.profile && /weapon/i.test(i.profile.typeName ?? ''))) {
-      upgrades.push(ev.nameOf(r.node, r));
+    } else if (r !== unit && r.node.type === 'upgrade' && !carriesWeapon(r)) {
+      const nm = ev.nameOf(r.node, r);
+      if (!upgrades.includes(nm)) upgrades.push(nm);
     }
     for (const { item, name } of ev.visibleInfos(r)) {
       if (item.kind === 'rule' && item.rule) {

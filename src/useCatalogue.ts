@@ -11,7 +11,7 @@ export function clearIndexCache() {
 }
 
 export async function getIndex(source: DataSource, catalogueFile: string, onProgress?: (m: string) => void): Promise<GameIndex> {
-  const key = `${source.repo}@${source.branch}/${catalogueFile}`;
+  const key = `${source.repo}@${source.branch}:${source.path ?? ''}/${catalogueFile}`;
   const hit = indexCache.get(key);
   if (hit) return hit;
   const ls = await loadSource(source, onProgress);
@@ -33,7 +33,7 @@ export function useSource(source: DataSource) {
     return () => {
       alive = false;
     };
-  }, [source.repo, source.branch]);
+  }, [source.repo, source.branch, source.path]);
   return state;
 }
 
@@ -49,6 +49,6 @@ export function useIndex(source: DataSource | undefined, catalogueFile: string |
     return () => {
       alive = false;
     };
-  }, [source?.repo, source?.branch, catalogueFile]);
+  }, [source?.repo, source?.branch, source?.path, catalogueFile]);
   return state;
 }

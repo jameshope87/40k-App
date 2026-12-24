@@ -26,7 +26,9 @@ function loadoutSummary(ev: Evaluator, r: RSel): string {
   const names: string[] = [];
   const walk = (x: RSel) => {
     for (const c of x.children) {
-      names.push(ev.nameOf(c.node, c));
+      const name = ev.nameOf(c.node, c);
+      // Some data wraps each weapon in an entry of the same name: list it once.
+      if (name !== ev.nameOf(x.node, x)) names.push(name);
       walk(c);
     }
   };
