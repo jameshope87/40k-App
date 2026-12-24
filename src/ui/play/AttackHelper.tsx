@@ -21,12 +21,14 @@ import {
   rollSaves,
   rollWounds,
   woundTarget,
+  noEffects,
 } from '../../play/attack';
 import { parseNum, parseTarget } from '../../play/dice';
 import type { GameState, UnitState } from '../../play/game';
 import { applyDamage, formationName, formationOf, formations, log } from '../../play/game';
 import type { WeaponProfile } from '../../roster/summary';
 import { parseFnp, unitLabel } from './abilities';
+import EffectsPanel from './EffectsPanel';
 
 interface Props {
   game: GameState;
@@ -196,7 +198,7 @@ export default function AttackHelper({ game, attackerSide, attackerUid, kind, on
   const stageNames = ['Attacks', 'Hit rolls', 'Wound rolls', 'Saving throws', 'Damage'];
   const done = [stages.a, stages.h, stages.w, stages.s, stages.d].filter(Boolean).length;
   const ab = weapon ? parseAbilities(weapon.keywords) : undefined;
-  const wt = weapon ? woundTarget(parseNum(weapon.strength), target.toughness) : 4;
+  const wt = plan ? woundTarget(parseNum(plan.weapon.strength), target.toughness) : 4;
 
   return (
     <Modal onClose={onClose} title={attacker ? `${kind === 'ranged' ? 'Shoot' : 'Fight'}: ${attackerName}` : `${attackerName} (${kind === 'ranged' ? 'shooting' : 'melee'})`}>
@@ -308,6 +310,12 @@ export default function AttackHelper({ game, attackerSide, attackerUid, kind, on
         </div>
       )}
 
+      <EffectsPanel
+        effects={opts.effects ?? noEffects()}
+        onChange={(fx) => set({ effects: fx })}
+        abilities={(formation?.members ?? []).map((m) => ({ unit: unitLabel(m), items: m.sheet.abilities }))}
+      />
+
       <details>
         <summary className="small">Situation and modifiers</summary>
         <div className="row small" style={{ margin: '6px 0' }}>
@@ -359,13 +367,13 @@ export default function AttackHelper({ game, attackerSide, attackerUid, kind, on
             <dt>Attacks</dt>
             <dd>{describeAttacks(plan, opts)}</dd>
             <dt>Hit</dt>
-            <dd>{plan.autoHit ? 'Automatic (Torrent)' : `${plan.hitOn > 6 ? 'only on 6s' : `${plan.hitOn}+`} · critical on 6`}</dd>
+            <dd>{plan.autoHit ? 'Automatic (Torrent)' : `${plan.hitOn > 6 ? 'only on 6s' : `${plan.hitOn}+`} · critical on ${plan.critHitOn === 6 ? '6' : `${plan.critHitOn}+`}`}</dd>
             <dt>Wound</dt>
             <dd>
-              {plan.woundOn}+ (S{weapon.strength} vs T{target.toughness}: base {wt}+){plan.critWoundOn < 6 ? ` · critical on ${plan.critWoundOn}+` : ''}
+              {plan.woundOn}+ (S{plan.weapon.strength} vs T{target.toughness}: base {wt}+){plan.critWoundOn < 6 ? ` · critical on ${plan.critWoundOn}+` : ''}
             </dd>
             <dt>Save</dt>
-            <dd>{plan.saveOn > 6 ? 'No save possible' : `${plan.saveOn}+ ${plan.saveIsInvuln ? '(invulnerable)' : `(Sv ${target.save}+, AP ${weapon.ap})`}`}</dd>
+            <dd>{plan.saveOn > 6 ? 'No save possible' : `${plan.saveOn}+ ${plan.saveIsInvuln ? '(invulnerable)' : `(Sv ${target.save}+, AP ${plan.weapon.ap})`}`}</dd>
             <dt>Damage</dt>
             <dd>
               {plan.damageExpr}
@@ -490,7 +498,7 @@ function stageExplain(i: number, plan: ReturnType<typeof planAttack> | undefined
     case 1:
       return plan.autoHit
         ? 'Torrent: every attack hits automatically, so no hit roll is needed.'
-        : `Roll one D6 per attack. Each roll of ${plan.hitOn > 6 ? '6' : `${plan.hitOn}+`} hits. A 6 is a Critical Hit (always hits); a 1 always misses.`;
+        : `Roll one D6 per attack. Each roll of ${plan.hitOn > 6 ? '6' : `${plan.hitOn}+`} hits. ${plan.critHitOn < 6 ? `${plan.critHitOn}+ is` : 'A 6 is'} a Critical Hit (always hits); a 1 always misses.`;
     case 2:
       return `Roll one D6 per hit. Each roll of ${plan.woundOn}+ wounds (S${plan.weapon.strength} against T${t.toughness}). ${plan.critWoundOn < 6 ? `${plan.critWoundOn}+` : 'A 6'} is a Critical Wound.`;
     case 3:

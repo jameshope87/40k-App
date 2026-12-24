@@ -98,7 +98,7 @@ export default function StepGuide({ game, phase, step, update, helper, abilities
           {step.dice.map((d) => {
             const p = parseDice(d.expr);
             return (
-              <button key={d.label} className="small" onClick={() => openDice({ count: Math.max(1, p.count), sides: p.sides || 6, target: d.target, label: d.label })} title={d.note}>
+              <button key={d.label} className="small" onClick={() => openDice({ count: Math.max(1, p.count), sides: p.sides || 6, target: d.target, label: d.label, rollOff: d.rollOff ? [game.players[0].name, game.players[1].name] : undefined })} title={d.note}>
                 🎲 {d.label} ({d.expr})
               </button>
             );

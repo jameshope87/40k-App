@@ -232,8 +232,14 @@ export function currentStep(g: GameState) {
   return { phase, step: phase.steps[g.step] };
 }
 
-function resetTurnFlags(p: PlayerState) {
-  for (const u of p.units) {
+/**
+ * Clear the per-turn markers (moved, shot, charged, fought) at the start of a
+ * turn. Both players' units are cleared: the opponent's units also fight (and
+ * can shoot with Fire Overwatch) during your turn, and a unit's "charged" state
+ * only lasts until the end of the turn it charged in.
+ */
+function resetTurnFlags(g: GameState) {
+  for (const u of g.players.flatMap((p) => p.units)) {
     u.moved = 'none';
     u.advanceRoll = undefined;
     u.shot = false;
@@ -260,7 +266,7 @@ export function nextStep(prev: GameState): GameState {
       g.activePlayer = g.firstPlayer;
       g.phase = 0;
       g.step = 0;
-      resetTurnFlags(g.players[g.activePlayer]);
+      resetTurnFlags(g);
       log(g, `Battle round 1 begins. ${g.players[g.activePlayer].name} takes the first turn.`);
     }
     return g;
@@ -287,7 +293,7 @@ export function nextStep(prev: GameState): GameState {
     g.activePlayer = (g.activePlayer === 0 ? 1 : 0) as 0 | 1;
     g.phase = 0;
     g.step = 0;
-    resetTurnFlags(g.players[g.activePlayer]);
+    resetTurnFlags(g);
     log(g, `${g.players[g.activePlayer].name}'s turn.`);
   }
   return g;

@@ -30,6 +30,8 @@ export type Helper =
 
 export interface DiceCall {
   label: string;
+  /** A roll-off between the two players (one D6 each, ties re-rolled). */
+  rollOff?: boolean;
   expr: string; // e.g. "2D6"
   /** Success threshold shown with the result, e.g. 4 for "4+" */
   target?: number;
@@ -178,7 +180,7 @@ export const PRE_BATTLE: Step[] = [
       c('roll', 'do', '**Roll off**. The winner decides who is the **Attacker** and who is the **Defender**.'),
     ],
     summary: ['The map shows each player’s deployment zone and territory (the half of the battlefield containing their zone).'],
-    dice: [{ label: 'Roll-off', expr: 'D6', note: 'Highest wins; re-roll ties' }],
+    dice: [{ label: 'Roll-off', expr: 'D6', rollOff: true, note: 'One D6 each; highest wins; ties re-rolled' }],
   },
   {
     id: 'secondaries',
@@ -247,7 +249,7 @@ export const PRE_BATTLE: Step[] = [
       c('second', 'think', 'Going second lets you **react** to your opponent and often score last.'),
     ],
     summary: ['The battle lasts 5 battle rounds. Each round, both players take one turn.'],
-    dice: [{ label: 'Roll-off', expr: 'D6' }],
+    dice: [{ label: 'Roll-off', expr: 'D6', rollOff: true, note: 'One D6 each; highest wins; ties re-rolled' }],
     helper: 'firstTurn',
   },
   {

@@ -1,20 +1,34 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, DiceFaces } from './common';
-import { rollDice, rollDie } from '../play/dice';
+import { rollDice, rollDie, rollOffDice } from '../play/dice';
 import type { DieResult } from '../play/attack';
 
 interface Roll {
+  /** Roll number, so a repeat of the same result is clearly a new roll. */
+  n: number;
   label: string;
   dice: DieResult[];
   total: number;
   successes?: number;
+  /** For a roll-off: each round's dice (ties are re-rolled) and the winner. */
+  rollOff?: { names: [string, string]; rounds: [number, number][]; winner: 0 | 1 };
 }
+
+interface Preset {
+  count?: number;
+  sides?: number;
+  target?: number;
+  label?: string;
+  /** Open in roll-off mode for these two players. */
+  rollOff?: [string, string];
+}
+
 
 type RerollMode = 'none' | 'ones' | 'fails';
 
 /** Global dice roller (floating button). Other components can open it with a preset via `openDice`. */
-let externalOpen: ((preset: { count?: number; sides?: number; target?: number; label?: string }) => void) | null = null;
-export function openDice(preset: { count?: number; sides?: number; target?: number; label?: string }) {
+let externalOpen: ((preset: Preset) => void) | null = null;
+export function openDice(preset: Preset) {
   externalOpen?.(preset);
 }
 
@@ -26,13 +40,25 @@ export default function DiceTray() {
   const [reroll, setReroll] = useState<RerollMode>('none');
   const [label, setLabel] = useState('');
   const [history, setHistory] = useState<Roll[]>([]);
+  const [players, setPlayers] = useState<[string, string]>(['Player 1', 'Player 2']);
+  const [rollOffMode, setRollOffMode] = useState(false);
+  const seq = useRef(0);
 
   externalOpen = (p) => {
     setCount(p.count ?? 1);
     setSides(p.sides ?? 6);
     setTarget(p.target ?? '');
     setLabel(p.label ?? '');
+    setRollOffMode(!!p.rollOff);
+    if (p.rollOff) setPlayers(p.rollOff);
     setOpen(true);
+  };
+
+  const add = (r: Omit<Roll, 'n'>) => setHistory((h) => [{ ...r, n: ++seq.current }, ...h].slice(0, 12));
+
+  const rollOff = () => {
+    const { rounds, winner } = rollOffDice();
+    add({ label: label || 'Roll-off', dice: [], total: 0, rollOff: { names: players, rounds, winner } });
   };
 
   const roll = () => {
@@ -49,10 +75,12 @@ export default function DiceTray() {
     const total = dice.reduce((s, d) => s + d.value, 0);
     const successes = t === undefined ? undefined : dice.filter((d) => d.outcome !== 'fail').length;
     const display = t === undefined ? dice.map((d) => ({ ...d, outcome: 'success' as const })) : dice;
-    setHistory((h) => [{ label: label || `${count}D${sides}${t ? ` (${t}+)` : ''}`, dice: display, total, successes }, ...h].slice(0, 12));
+    add({ label: label || `${count}D${sides}${t ? ` (${t}+)` : ''}`, dice: display, total, successes });
   };
 
   const quick = (c: number, s: number) => {
+    setRollOffMode(false);
+    setLabel('');
     setCount(c);
     setSides(s);
   };
@@ -80,7 +108,26 @@ export default function DiceTray() {
             <button className="small" onClick={() => quick(20, 6)}>
               20D6
             </button>
+            <button className={`small ${rollOffMode ? 'chip-on' : ''}`} aria-pressed={rollOffMode} onClick={() => (setRollOffMode(true), setLabel('Roll-off'))}>
+              Roll-off
+            </button>
           </div>
+          {rollOffMode ? (
+            <>
+              <div className="row">
+                {[0, 1].map((i) => (
+                  <label key={i} className="field grow">
+                    <span>Player {i + 1}</span>
+                    <input value={players[i]} onChange={(e) => setPlayers(i === 0 ? [e.target.value, players[1]] : [players[0], e.target.value])} />
+                  </label>
+                ))}
+              </div>
+              <button className="primary" style={{ width: '100%' }} onClick={rollOff}>
+                Roll off: one D6 each, ties re-rolled
+              </button>
+            </>
+          ) : (
+            <>
           <div className="row">
             <label className="field">
               <span>Dice</span>
@@ -117,14 +164,39 @@ export default function DiceTray() {
             Roll {count}D{sides}
             {target !== '' ? ` needing ${target}+` : ''}
           </button>
+            </>
+          )}
           <div style={{ marginTop: 12 }}>
             {history.map((h, i) => (
-              <div key={i} className="stage" style={{ opacity: i ? 0.7 : 1 }}>
+              <div key={h.n} className="stage" style={{ opacity: i ? 0.7 : 1 }}>
                 <div className="spread small">
-                  <b>{h.label}</b>
-                  <span>{h.successes !== undefined ? <b className="green">{h.successes} success{h.successes === 1 ? '' : 'es'}</b> : <b>Total {h.total}</b>}</span>
+                  <b>
+                    <span className="muted">#{h.n}</span> {h.label}
+                  </b>
+                  {h.rollOff ? (
+                    <b className="green">{h.rollOff.names[h.rollOff.winner]} wins</b>
+                  ) : (
+                    <span>{h.successes !== undefined ? <b className="green">{h.successes} success{h.successes === 1 ? '' : 'es'}</b> : <b>Total {h.total}</b>}</span>
+                  )}
                 </div>
-                <DiceFaces dice={h.dice} />
+                {h.rollOff ? (
+                  h.rollOff.rounds.map((r, k) => {
+                    const last = k === h.rollOff!.rounds.length - 1;
+                    return (
+                      <div key={k} className="row small" style={{ gap: 8, opacity: last ? 1 : 0.6 }}>
+                        {[0, 1].map((p) => (
+                          <span key={p} className="row nowrap" style={{ gap: 4 }}>
+                            {h.rollOff!.names[p]}
+                            <span className={`die ${last && h.rollOff!.winner === p ? 'success' : last ? 'fail' : ''}`}>{r[p]}</span>
+                          </span>
+                        ))}
+                        {!last && <span className="tiny muted">tie, re-rolled</span>}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <DiceFaces dice={h.dice} />
+                )}
               </div>
             ))}
           </div>

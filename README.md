@@ -93,7 +93,6 @@ The first time you create a list, the app downloads the game system file and the
 
 The `android/` folder is a [Capacitor](https://capacitorjs.com) project that wraps the web build.
 
-- **Without installing anything:** run the **Android APK** workflow (`.github/workflows/android.yml`) from the Actions tab. When it finishes, download `muster-debug-apk` from the run's artifacts and install it on your phone. You need to allow installing from unknown sources.
 - **With Android Studio** (JDK 21 and the Android SDK required):
   ```bash
   npm run android:sync   # build the web app and copy it into android/
