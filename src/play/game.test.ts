@@ -81,3 +81,26 @@ describe('play styles', () => {
     expect(titles('matched')).toEqual(['muster', 'mission', 'layout', 'battlefield', 'zones', 'secondaries', 'formations', 'deploy', 'redeploy', 'first', 'prebattle']);
   });
 });
+
+describe('per-turn markers', () => {
+  it('clears both players’ fought/charged/moved markers when a new turn starts', () => {
+    let g = newGame(newPlayer('A'), newPlayer('B'));
+    g.players[0].units.push(makeUnitState(sheet));
+    g.players[1].units.push(makeUnitState(sheet));
+    while (g.stage === 'prebattle') g = nextStep(g);
+    expect(g.activePlayer).toBe(0);
+    // During A's turn, both units fight; A's unit charged and Advanced earlier.
+    g.players[0].units[0].fought = true;
+    g.players[0].units[0].charged = true;
+    g.players[0].units[0].moved = 'advance';
+    g.players[1].units[0].fought = true;
+    g.players[1].units[0].shot = true; // e.g. Fire Overwatch
+    const turnSteps = TURN.reduce((n, p) => n + p.steps.length, 0);
+    for (let i = 0; i < turnSteps; i++) g = nextStep(g);
+    expect(g.activePlayer).toBe(1);
+    for (const p of g.players) {
+      const u = p.units[0];
+      expect([u.fought, u.charged, u.shot, u.moved]).toEqual([false, false, false, 'none']);
+    }
+  });
+});
