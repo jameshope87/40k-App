@@ -152,7 +152,7 @@ function MoveHelper({ game, update }: { game: GameState; update: Update }) {
             <option value="stationary">Remain stationary</option>
             <option value="normal">Normal move ({formationMove(f)}")</option>
             <option value="advance">Advance (roll D6)</option>
-            <option value="fallback">Fall back</option>
+            {game.drill !== 1 && <option value="fallback">Fall back</option>}
           </select>
         </FormationLine>
       ))}
@@ -290,7 +290,7 @@ function ScoreRow({ game, side, update }: { game: GameState; side: 0 | 1; update
   const add = (field: 'vpPrimary' | 'vpSecondary', n: number) =>
     update((g) => {
       g.players[side][field] = Math.max(0, g.players[side][field] + n);
-      if (n > 0) log(g, `${p.name} scored ${n} ${field === 'vpPrimary' ? 'primary' : 'secondary'} VP.`, side);
+      if (n > 0) log(g, `${p.name} scored ${n} ${g.drill ? '' : field === 'vpPrimary' ? 'primary ' : 'secondary '}VP.`, side);
     });
   return (
     <div className="row">
@@ -299,21 +299,23 @@ function ScoreRow({ game, side, update }: { game: GameState; side: 0 | 1; update
         {side === game.activePlayer ? ' (active)' : ''}:
       </span>
       <span className="row nowrap">
-        Primary
+        {game.drill ? 'VP' : 'Primary'}
         {[1, 2, 3, 5].map((n) => (
           <button key={n} className="small" onClick={() => add('vpPrimary', n)}>
             +{n}
           </button>
         ))}
       </span>
-      <span className="row nowrap">
-        Secondary
-        {[1, 2, 3, 5].map((n) => (
-          <button key={n} className="small" onClick={() => add('vpSecondary', n)}>
-            +{n}
-          </button>
-        ))}
-      </span>
+      {!game.drill && (
+        <span className="row nowrap">
+          Secondary
+          {[1, 2, 3, 5].map((n) => (
+            <button key={n} className="small" onClick={() => add('vpSecondary', n)}>
+              +{n}
+            </button>
+          ))}
+        </span>
+      )}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { gamesStore, saveGame, useStore } from '../../store';
 import { navigate } from '../../router';
-import { BATTLE_READY_VP, type GameState, currentStep, jumpTo, nextStep, normalisePreStep, prevStep, styleOf, vp } from '../../play/game';
-import { CORE_STRATAGEMS, DISCLAIMER, GLOSSARY, MAX_ROUNDS, PLAY_STYLES, PRE_BATTLE, RULES_EDITION, TURN } from '../../play/rules';
+import { BATTLE_READY_VP, type GameState, currentStep, jumpTo, maxRounds, nextStep, normalisePreStep, prevStep, rematch, setDrill, stepShown, styleOf, vp } from '../../play/game';
+import { CORE_STRATAGEMS, DISCLAIMER, GLOSSARY, PLAY_STYLES, PRE_BATTLE, RULES_EDITION, TURN } from '../../play/rules';
+import { type DrillLevel, drillOf, nextLayer } from '../../play/drills';
 import { Counter, Modal, Rich } from '../common';
 import StepHelper from './StepHelpers';
 import StepGuide from './StepGuide';
@@ -16,6 +17,7 @@ export default function GameView({ uid }: { uid: string }) {
   const [attack, setAttack] = useState<{ side: 0 | 1; uid: string; kind: 'ranged' | 'melee' } | null>(null);
   const [panel, setPanel] = useState<'step' | 'armies' | 'log' | 'glossary'>('step');
   const [scoring, setScoring] = useState(false);
+  const [layering, setLayering] = useState(false);
 
   if (!game) {
     return (
@@ -44,18 +46,25 @@ export default function GameView({ uid }: { uid: string }) {
           relevantAbilities([game.players[game.activePlayer === 0 ? 1 : 0]], phaseId).filter((a) => /opponent|enemy unit (is selected|ends|declares)/i.test(a.text)),
         );
 
+  const drill = game.drill;
+  const rounds = maxRounds(game);
+  // Worked out from the real next step, so steps a drill leaves out are never named.
   const nextLabel = (() => {
     if (game.stage === 'ended') return 'Game over';
-    if (game.stage === 'prebattle') {
-      const n = nextStep(game);
-      return n.stage === 'prebattle' ? `Next: ${PRE_BATTLE[n.preStep].title}` : 'Begin battle round 1';
-    }
-    if (phase && game.step < phase.steps.length - 1) return `Next: ${phase.steps[game.step + 1].title}`;
-    if (game.phase < TURN.length - 1) return `Next: ${TURN[game.phase + 1].name}`;
-    const second = game.activePlayer !== game.firstPlayer;
-    if (second && game.round >= MAX_ROUNDS) return 'End the battle';
-    return `End turn → ${game.players[game.activePlayer === 0 ? 1 : 0].name}`;
+    const n = nextStep(game);
+    if (game.stage === 'prebattle') return n.stage === 'prebattle' ? `Next: ${PRE_BATTLE[n.preStep].title}` : 'Begin battle round 1';
+    if (n.stage === 'ended') return 'End the battle';
+    if (n.activePlayer !== game.activePlayer) return `End turn → ${n.players[n.activePlayer].name}`;
+    if (n.phase !== game.phase) return `Next: ${TURN[n.phase].name}`;
+    return `Next: ${TURN[n.phase].steps[n.step].title}`;
   })();
+
+  /** A new game with the same units at full strength. */
+  const startNew = (level: DrillLevel | undefined) => {
+    const g = rematch(game, level);
+    saveGame(g);
+    navigate(`/play/${g.uid}`);
+  };
 
   return (
     <>
@@ -64,7 +73,7 @@ export default function GameView({ uid }: { uid: string }) {
           ←
         </button>
         <div className="title">
-          {game.stage === 'prebattle' ? 'Pre-battle' : game.stage === 'ended' ? 'Battle over' : `Round ${game.round}/${MAX_ROUNDS} · ${active.name}’s turn`}
+          {game.stage === 'prebattle' ? 'Pre-battle' : game.stage === 'ended' ? 'Battle over' : `Round ${game.round}/${rounds} · ${active.name}’s turn`}
           <div className="sub">{game.name}</div>
         </div>
       </div>
@@ -78,40 +87,57 @@ export default function GameView({ uid }: { uid: string }) {
                   {vp(p)} VP ✎
                 </button>
               </div>
-              <div className="small">
-                <Counter label="CP" value={p.cp} onChange={(v) => update((g) => (g.players[i].cp = v))} />
-              </div>
+              {(!drill || drill >= 4) && (
+                <div className="small">
+                  <Counter label="CP" value={p.cp} onChange={(v) => update((g) => (g.players[i].cp = v))} />
+                </div>
+              )}
             </div>
           ))}
         </div>
 
         {game.stage === 'battle' && (
           <div className="phase-bar">
-            {TURN.map((p, i) => (
-              <button key={p.id} className={i === game.phase ? 'active' : i < game.phase ? 'done' : ''} onClick={() => set(jumpTo(game, i))}>
-                {p.short}
-              </button>
-            ))}
+            {TURN.map((p, i) =>
+              p.steps.some((st) => stepShown(game, st)) ? (
+                <button key={p.id} className={i === game.phase ? 'active' : i < game.phase ? 'done' : ''} onClick={() => set(jumpTo(game, i))}>
+                  {p.short}
+                </button>
+              ) : null,
+            )}
           </div>
         )}
 
         <div className="row small" style={{ margin: '8px 0 0', gap: 6 }}>
-          <span className="segmented" role="group" aria-label="Play style">
-            {(['casual', 'matched'] as const).map((st) => (
-              <button
-                key={st}
-                className={styleOf(game) === st ? 'active' : ''}
-                onClick={() =>
-                  update((g) => {
-                    g.style = st;
-                    normalisePreStep(g);
-                  })
-                }
-              >
-                {st === 'casual' ? 'Casual' : 'Matched / event'}
-              </button>
-            ))}
-          </span>
+          {drill ? (
+            <>
+              <span className="pill gold">
+                Drill {drill} · {drillOf(drill).name}
+              </span>
+              {game.stage !== 'ended' && (
+                <button className="small" onClick={() => setLayering(true)}>
+                  ＋ Add the next layer
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="segmented" role="group" aria-label="Play style">
+              {(['casual', 'matched'] as const).map((st) => (
+                <button
+                  key={st}
+                  className={styleOf(game) === st ? 'active' : ''}
+                  onClick={() =>
+                    update((g) => {
+                      g.style = st;
+                      normalisePreStep(g);
+                    })
+                  }
+                >
+                  {st === 'casual' ? 'Casual' : 'Matched / event'}
+                </button>
+              ))}
+            </span>
+          )}
           <span className="segmented" role="group" aria-label="Guidance">
             {(['full', 'compact'] as const).map((gd) => (
               <button key={gd} className={(game.guidance ?? 'full') === gd ? 'active' : ''} onClick={() => update((g) => (g.guidance = gd))}>
@@ -134,12 +160,25 @@ export default function GameView({ uid }: { uid: string }) {
             <h2>The battle is over</h2>
             {game.players.map((p, i) => (
               <p key={i}>
-                <b>{p.name}</b>: {vp(p)} VP ({p.vpPrimary} primary, {p.vpSecondary} secondary)
+                <b>{p.name}</b>: {vp(p)} VP{drill ? '' : ` (${p.vpPrimary} primary, ${p.vpSecondary} secondary)`}
               </p>
             ))}
             <h3 className="gold">
               {vp(game.players[0]) === vp(game.players[1]) ? 'Draw!' : `${vp(game.players[0]) > vp(game.players[1]) ? game.players[0].name : game.players[1].name} wins!`}
             </h3>
+            {drill && (
+              <div className="stack" style={{ marginTop: 12 }}>
+                <p className="small" style={{ margin: 0 }}>
+                  Well played! Move on with the same units back at full strength, or play this drill again.
+                </p>
+                <button className="primary big" style={{ width: '100%' }} onClick={() => startNew(nextLayer(drill).level)}>
+                  Next: {nextLayer(drill).title}, same units →
+                </button>
+                <button className="big" style={{ width: '100%' }} onClick={() => startNew(drill)}>
+                  ↻ Play Drill {drill} again
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -256,13 +295,15 @@ export default function GameView({ uid }: { uid: string }) {
                 <b className="gold">{vp(p)} VP</b>
               </div>
               <div className="row" style={{ marginTop: 8, gap: 16 }}>
-                <Counter label="Primary" value={p.vpPrimary} onChange={(v) => update((g) => (g.players[i].vpPrimary = v))} />
-                <Counter label="Secondary" value={p.vpSecondary} onChange={(v) => update((g) => (g.players[i].vpSecondary = v))} />
+                <Counter label={drill ? 'VP' : 'Primary'} value={p.vpPrimary} onChange={(v) => update((g) => (g.players[i].vpPrimary = v))} />
+                {!drill && <Counter label="Secondary" value={p.vpSecondary} onChange={(v) => update((g) => (g.players[i].vpSecondary = v))} />}
               </div>
-              <label className="opt small" style={{ marginTop: 6 }}>
-                <input type="checkbox" checked={!!p.battleReady} onChange={(e) => update((g) => (g.players[i].battleReady = e.target.checked))} />
-                <span className="name">Battle Ready army (+{BATTLE_READY_VP}VP)</span>
-              </label>
+              {!drill && (
+                <label className="opt small" style={{ marginTop: 6 }}>
+                  <input type="checkbox" checked={!!p.battleReady} onChange={(e) => update((g) => (g.players[i].battleReady = e.target.checked))} />
+                  <span className="name">Battle Ready army (+{BATTLE_READY_VP}VP)</span>
+                </label>
+              )}
               {styleOf(game) === 'matched' && (
                 <p className={`tiny ${p.vpPrimary > 45 || p.vpSecondary > 45 ? 'red' : 'muted'}`} style={{ margin: 0 }}>
                   Matched play limits: primary {p.vpPrimary}/45, secondary {p.vpSecondary}/45 (max 15 of each per battle round).
@@ -270,6 +311,31 @@ export default function GameView({ uid }: { uid: string }) {
               )}
             </div>
           ))}
+        </Modal>
+      )}
+      {layering && drill && (
+        <Modal onClose={() => setLayering(false)} title="Add the next layer">
+          <h3 style={{ marginTop: 0 }}>{nextLayer(drill).title}</h3>
+          <p className="small">This adds:</p>
+          <ul className="summary-list">
+            {nextLayer(drill).adds.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+          <p className="small muted">
+            Your units, scores and place in the game stay as they are.
+            {nextLayer(drill).level ? ` This drill lasts ${drillOf(nextLayer(drill).level!).rounds} battle rounds.` : ''}
+          </p>
+          <button
+            className="primary big"
+            style={{ width: '100%' }}
+            onClick={() => {
+              saveGame(setDrill(game, nextLayer(drill).level));
+              setLayering(false);
+            }}
+          >
+            Add these rules
+          </button>
         </Modal>
       )}
       {attack && (
